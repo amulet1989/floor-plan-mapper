@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Herramienta Avanzada de Mapeo</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <h1>Herramienta Avanzada de Mapeo</h1>
+        
+        <div class="controls project-management">
+            <h2>Gestión de Proyectos</h2>
+            <div class="form-group">
+                <input type="text" id="projectNameInput" placeholder="Nombre del Nuevo Proyecto">
+                <button id="createProjectBtn">Crear Proyecto</button>
+            </div>
+            <div class="form-group">
+                <select id="projectSelector">
+                    <option value="">-- Cargar Proyecto Existente --</option>
+                </select>
+            </div>
+        </div>
+
+        <h2 id="currentProjectTitle"></h2>
+
+        <div class="main-content">
+            <div class="panel">
+                <h3>Plano de Planta</h3>
+                <div class="upload-section">
+                    <label for="floorplanUpload">Cargar Imagen del Plano:</label>
+                    <input type="file" id="floorplanUpload" accept="image/*" disabled>
+                </div>
+                <canvas id="floorplanCanvas"></canvas>
+            </div>
+            <div class="panel">
+                <h3>Vista de Cámara</h3>
+                <div class="controls camera-management">
+                     <select id="cameraSelector" disabled>
+                        <option value="">-- Seleccionar Cámara --</option>
+                    </select>
+                    <input type="text" id="cameraNameInput" placeholder="Nombre de la nueva cámara (ej: cam1)" disabled>
+                    <input type="file" id="cameraUpload" accept="image/*" disabled>
+                </div>
+                <canvas id="cameraCanvas"></canvas>
+            </div>
+        </div>
+
+        <div class="actions">
+            <h3>Acciones</h3>
+            <p><strong>Modo:</strong> <span id="modeIndicator">Mapeo (Click: Añadir, Click Derecho: Borrar último, Arrastrar: Mover)</span></p>
+            <button id="toggleModeBtn" disabled>Cambiar a Modo de Prueba</button>
+            <button id="saveHomographyBtn" disabled>Guardar Homografía</button>
+            <button id="clearFloorplanBtn" disabled>Limpiar Puntos (Plano)</button>
+            <button id="clearCameraBtn" disabled>Limpiar Puntos (Cámara)</button>
+        </div>
+    </div>
+
+    <script src="/static/js/main.js"></script>
+</body>
+</html>

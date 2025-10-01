@@ -1,0 +1,12 @@
+version: '3.8'
+
+services:
+  web:
+    build: ./backend
+    container_name: floor_plan_mapper_app
+    ports:
+      - "5010:5000"
+    volumes:
+      - ./backend/uploads:/app/uploads
+      - ./frontend:/app/frontend
+    restart: unless-stopped
