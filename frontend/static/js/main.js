@@ -27,7 +27,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let state = {
         projectName: null,
         homographies: {},
-        mode: 'mapping', // 'mapping' o 'testing'
+        mode: 'mapping',
         activeCamera: null,
         floorplanPoints: [],
         cameraPoints: [],
@@ -36,65 +36,79 @@ document.addEventListener('DOMContentLoaded', () => {
         pointRadius: 6,
     };
 
-    // --- CORRECCIÓN DE PRECISIÓN DEL CURSOR ---
+    // --- NUEVAS FUNCIONES DE CONVERSIÓN DE COORDENADAS ---
+    // Convierte coordenadas del canvas (pantalla) al espacio de la imagen original
+    function canvasToImageCoords(pos, canvas, image) {
+        if (!image.naturalWidth) return null; // Evitar división por cero si la imagen no ha cargado
+        const imageX = pos.x * (image.naturalWidth / canvas.width);
+        const imageY = pos.y * (image.naturalHeight / canvas.height);
+        return { x: imageX, y: imageY };
+    }
+
+    // Convierte coordenadas de la imagen original al espacio del canvas (pantalla)
+    function imageToCanvasCoords(pos, canvas, image) {
+        if (!image.naturalWidth) return null;
+        const canvasX = pos[0] * (canvas.width / image.naturalWidth);
+        const canvasY = pos[1] * (canvas.height / image.naturalHeight);
+        return { x: canvasX, y: canvasY };
+    }
+
+    // Obtiene la posición del ratón en el canvas (sin cambios)
     function getMousePos(canvas, evt) {
         const rect = canvas.getBoundingClientRect();
-        const scaleX = canvas.width / rect.width;
-        const scaleY = canvas.height / rect.height;
         return {
-            x: (evt.clientX - rect.left) * scaleX,
-            y: (evt.clientY - rect.top) * scaleY,
+            x: (evt.clientX - rect.left) * (canvas.width / rect.width),
+            y: (evt.clientY - rect.top) * (canvas.height / rect.height),
         };
     }
 
-    // --- LÓGICA DE DIBUJO EN CANVAS ---
+    // --- LÓGICA DE DIBUJO EN CANVAS (ACTUALIZADA) ---
     function drawOnCanvas() {
-        // Limpiar y dibujar imágenes base
         floorplanCtx.clearRect(0, 0, ui.floorplanCanvas.width, ui.floorplanCanvas.height);
         if (floorplanImage.src) floorplanCtx.drawImage(floorplanImage, 0, 0, ui.floorplanCanvas.width, ui.floorplanCanvas.height);
         
         cameraCtx.clearRect(0, 0, ui.cameraCanvas.width, ui.cameraCanvas.height);
         if (cameraImage.src) cameraCtx.drawImage(cameraImage, 0, 0, ui.cameraCanvas.width, ui.cameraCanvas.height);
 
-        // Dibujar polígonos de mapeo y prueba
-        drawPolygon(floorplanCtx, state.floorplanPoints, '#FF4136'); // Red
-        drawPolygon(cameraCtx, state.cameraPoints, '#FF4136');
-        drawPolygon(cameraCtx, state.testPoints, '#2ECC40'); // Green
+        // Se pasan las imágenes correspondientes para la conversión de coordenadas
+        drawPolygon(floorplanCtx, state.floorplanPoints, floorplanImage, '#FF4136');
+        drawPolygon(cameraCtx, state.cameraPoints, cameraImage, '#FF4136');
+        drawPolygon(cameraCtx, state.testPoints, cameraImage, '#2ECC40');
         
-        // Si hay puntos de prueba transformados, dibujarlos en el plano
         if (state.transformedTestPoints) {
-            drawPolygon(floorplanCtx, state.transformedTestPoints, '#2ECC40');
+            drawPolygon(floorplanCtx, state.transformedTestPoints, floorplanImage, '#2ECC40');
         }
     }
 
-    function drawPolygon(ctx, points, color) {
-        if (!points || points.length === 0) return;
+    function drawPolygon(ctx, points, image, color) {
+        if (!points || points.length === 0 || !image.src) return;
         
-        // Dibujar líneas
+        const canvasPoints = points.map(p => imageToCanvasCoords(p, ctx.canvas, image));
+        if (canvasPoints.some(p => p === null)) return; // No dibujar si alguna conversión falla
+
         ctx.strokeStyle = color;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(points[0][0], points[0][1]);
-        for (let i = 1; i < points.length; i++) {
-            ctx.lineTo(points[i][0], points[i][1]);
+        ctx.moveTo(canvasPoints[0].x, canvasPoints[0].y);
+        for (let i = 1; i < canvasPoints.length; i++) {
+            ctx.lineTo(canvasPoints[i].x, canvasPoints[i].y);
         }
         ctx.stroke();
 
-        // Dibujar puntos y números
-        points.forEach((p, i) => {
+        canvasPoints.forEach((p, i) => {
             ctx.fillStyle = color;
             ctx.beginPath();
-            ctx.arc(p[0], p[1], state.pointRadius, 0, 2 * Math.PI);
+            ctx.arc(p.x, p.y, state.pointRadius, 0, 2 * Math.PI);
             ctx.fill();
-
             ctx.fillStyle = 'white';
             ctx.font = '10px Arial';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(i + 1, p[0], p[1]);
+            ctx.fillText(i + 1, p.x, p.y);
         });
     }
-
+    
+    // El tamaño del canvas se sigue ajustando al layout, pero el dibujo se adapta
     function setupCanvas(canvas, img) {
         const aspectRatio = img.naturalWidth / img.naturalHeight;
         const maxWidth = canvas.parentElement.clientWidth * 0.95;
@@ -103,13 +117,15 @@ document.addEventListener('DOMContentLoaded', () => {
         drawOnCanvas();
     }
 
-    // --- GESTIÓN DE EVENTOS DEL RATÓN PARA DIBUJAR Y EDITAR ---
+    // --- GESTIÓN DE EVENTOS DEL RATÓN (ACTUALIZADA) ---
     function handleMouseDown(e) {
         const canvas = e.target;
-        const pos = getMousePos(canvas, e);
+        const image = (canvas.id === 'floorplanCanvas') ? floorplanImage : cameraImage;
+        if (!image.src) return;
+
+        const canvasPos = getMousePos(canvas, e);
         const points = (canvas.id === 'floorplanCanvas') ? state.floorplanPoints : (state.mode === 'mapping' ? state.cameraPoints : state.testPoints);
         
-        // Click derecho: borrar el último punto
         if (e.button === 2) {
             e.preventDefault();
             points.pop();
@@ -118,20 +134,23 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        // Click izquierdo: Añadir o iniciar arrastre
         if (e.button === 0) {
-            // Verificar si se está haciendo click en un punto existente para arrastrarlo
-            for (let i = points.length - 1; i >= 0; i--) {
-                const p = points[i];
-                const dx = p[0] - pos.x;
-                const dy = p[1] - pos.y;
-                if (dx * dx + dy * dy < state.pointRadius * state.pointRadius) {
+            // Se convierten los puntos guardados (imagen) a coords de canvas para la detección
+            const canvasPoints = points.map(p => imageToCanvasCoords(p, canvas, image));
+            for (let i = canvasPoints.length - 1; i >= 0; i--) {
+                const p = canvasPoints[i];
+                const dx = p.x - canvasPos.x;
+                const dy = p.y - canvasPos.y;
+                if (dx * dx + dy * dy < (state.pointRadius + 2) * (state.pointRadius + 2)) {
                     state.draggingPoint = { canvas: canvas.id, index: i };
                     return;
                 }
             }
-            // Si no se hizo click en un punto, añadir uno nuevo
-            points.push([pos.x, pos.y]);
+            
+            // Se convierte la posición del clic a coords de imagen antes de guardarlo
+            const imagePos = canvasToImageCoords(canvasPos, canvas, image);
+            points.push([imagePos.x, imagePos.y]);
+
             if (state.mode === 'testing') transformTestPoints();
             drawOnCanvas();
         }
@@ -140,10 +159,16 @@ document.addEventListener('DOMContentLoaded', () => {
     function handleMouseMove(e) {
         if (state.draggingPoint.index === -1) return;
         const canvas = (state.draggingPoint.canvas === 'floorplanCanvas') ? ui.floorplanCanvas : ui.cameraCanvas;
-        const pos = getMousePos(canvas, e);
+        const image = (canvas.id === 'floorplanCanvas') ? floorplanImage : cameraImage;
+        
+        const canvasPos = getMousePos(canvas, e);
+        const imagePos = canvasToImageCoords(canvasPos, canvas, image);
+
         const points = (canvas.id === 'floorplanCanvas') ? state.floorplanPoints : (state.mode === 'mapping' ? state.cameraPoints : state.testPoints);
         
-        points[state.draggingPoint.index] = [pos.x, pos.y];
+        // Se actualiza el punto en el array de estado con las coordenadas de la IMAGEN
+        points[state.draggingPoint.index] = [imagePos.x, imagePos.y];
+        
         if (state.mode === 'testing') transformTestPoints();
         drawOnCanvas();
     }
@@ -152,8 +177,8 @@ document.addEventListener('DOMContentLoaded', () => {
         state.draggingPoint = { canvas: null, index: -1 };
     }
     
-    // --- LÓGICA DE LA APLICACIÓN Y LLAMADAS A LA API ---
-
+    // --- LÓGICA DE LA APLICACIÓN Y LLAMADAS A LA API (SIN CAMBIOS) ---
+    // ... (El resto del archivo desde "async function listProjects()" hasta el final no cambia)
     async function listProjects() {
         const response = await fetch('/api/projects');
         const projects = await response.json();
@@ -172,58 +197,52 @@ document.addEventListener('DOMContentLoaded', () => {
         ui.currentProjectTitle.textContent = `Proyecto: ${projectName}`;
         state.homographies = data.homographies;
         
-        // Habilitar controles
         ui.floorplanUpload.disabled = false;
         ui.cameraSelector.disabled = false;
         ui.cameraNameInput.disabled = false;
         ui.cameraUpload.disabled = false;
 
-        // Cargar plano
+        resetPoints();
+        cameraImage.src = '';
+        
         if (data.floorplan_url) {
             floorplanImage.src = data.floorplan_url;
             floorplanImage.onload = () => setupCanvas(ui.floorplanCanvas, floorplanImage);
+        } else {
+             drawOnCanvas();
         }
 
-        // Poblar selector de cámaras
         ui.cameraSelector.innerHTML = '<option value="">-- Seleccionar Cámara --</option>';
         data.cameras.forEach(cam => {
             const option = new Option(cam.name, cam.name);
-            // ----------- LA CORRECCIÓN ESTÁ AQUÍ -----------
-            option.dataset.url = cam.url; // Se añade la URL al 'dataset' del elemento
-            // ---------------------------------------------
+            option.dataset.url = cam.url;
             ui.cameraSelector.add(option);
         });
-        
-        // Limpiar estado anterior
-        resetPoints();
-        cameraImage.src = '';
-        drawOnCanvas();
     }
     
     function loadCamera(cameraName) {
         state.activeCamera = cameraName;
         const cameraData = state.homographies[cameraName];
         
-        // Cargar puntos de mapeo si existen
         if (cameraData && cameraData.mapping_points) {
             state.cameraPoints = cameraData.mapping_points.camera;
             state.floorplanPoints = cameraData.mapping_points.floorplan;
         } else {
-            resetPoints(false); // No limpiar los puntos del plano
+            resetPoints(false);
         }
         
-        // Cargar imagen de la cámara
         const selectedOption = Array.from(ui.cameraSelector.options).find(opt => opt.value === cameraName);
-        if (selectedOption && selectedOption.dataset.url) { // Se verifica que la URL exista
+        if (selectedOption && selectedOption.dataset.url) {
             cameraImage.src = selectedOption.dataset.url;
             cameraImage.onload = () => setupCanvas(ui.cameraCanvas, cameraImage);
+        } else {
+            drawOnCanvas();
         }
         
         ui.toggleModeBtn.disabled = false;
         ui.saveHomographyBtn.disabled = false;
         ui.clearFloorplanBtn.disabled = false;
         ui.clearCameraBtn.disabled = false;
-        drawOnCanvas();
     }
 
     async function uploadImage(event, type) {
@@ -246,8 +265,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const response = await fetch(`/api/project/${state.projectName}/upload`, { method: 'POST', body: formData });
         if(response.ok) {
             alert('Imagen subida con éxito.');
-            ui.cameraNameInput.value = ''; // Limpiar el campo de nombre de cámara
-            loadProject(state.projectName); // Recargar el proyecto para ver la nueva imagen
+            ui.cameraNameInput.value = '';
+            loadProject(state.projectName);
         } else {
             alert('Error al subir la imagen.');
         }
@@ -268,7 +287,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }),
         });
         alert('Homografía guardada con éxito.');
-        loadProject(state.projectName); // Recargar para actualizar los datos
+        loadProject(state.projectName);
     }
 
     async function transformTestPoints() {
@@ -284,6 +303,7 @@ document.addEventListener('DOMContentLoaded', () => {
             body: JSON.stringify({ camera_name: state.activeCamera, test_points: state.testPoints }),
         });
         const data = await response.json();
+        // Los puntos transformados que vienen del backend están en el espacio de la imagen original del plano
         state.transformedTestPoints = data.transformed_points;
         drawOnCanvas();
     }
@@ -295,7 +315,6 @@ document.addEventListener('DOMContentLoaded', () => {
         state.transformedTestPoints = [];
     }
 
-    // --- INICIALIZACIÓN Y BINDING DE EVENTOS ---
     function init() {
         listProjects();
 
@@ -340,7 +359,6 @@ document.addEventListener('DOMContentLoaded', () => {
             drawOnCanvas();
         });
         
-        // Limpieza de Puntos
         ui.clearFloorplanBtn.addEventListener('click', () => { state.floorplanPoints = []; drawOnCanvas(); });
         ui.clearCameraBtn.addEventListener('click', () => { 
             if (state.mode === 'mapping') state.cameraPoints = [];
@@ -356,6 +374,9 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         window.addEventListener('mousemove', handleMouseMove);
         window.addEventListener('mouseup', handleMouseUp);
+
+        // Volver a dibujar si la ventana cambia de tamaño
+        window.addEventListener('resize', drawOnCanvas);
     }
     
     init();
